@@ -1,13 +1,13 @@
 ### Group 4
 
 ### Members:
-Charlon Smith - 
-Aaliyah Marshalleck - 
-Jermi-Lee Davis- 
-Jahbarie Boota - 
-Paul McKenzie - 
-Brian White - 
-Ranaldo Leighton - 
+Charlon Smith - Team Lead
+Aaliyah Marshalleck - Interface Data
+Jermi-Lee Davis - Interface Data
+Ronaldo Leighton - Data and Model Developer
+Paul McKenzie - Data and Model Developer
+Brian White - Tester and presenter
+Jahbarie Boota - Tester and presenter
 
 ### How to run:
 

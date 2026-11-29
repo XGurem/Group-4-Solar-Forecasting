@@ -398,3 +398,4 @@ def show_dashboard():
     f5.metric("Open-Meteo forecast (baseline)", f"{open_meteo_kwh:,.2f} kWh")
 
     st.caption(forecast_result["formula"])
+    

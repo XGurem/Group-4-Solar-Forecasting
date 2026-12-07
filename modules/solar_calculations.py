@@ -18,6 +18,13 @@ from datetime import datetime
 
 STC_IRRADIANCE = 1000  # W/m^2, standard test condition used for panel ratings
 
+# Typical real-world performance ratio range, used as the efficiency range band around the manual
+# calculation. P10 = pessimistic end (PR 0.75), P90 = optimistic end (PR 0.90).
+# NOTE: these are not statistical percentiles of measured data, just the usual
+# 75-90% performance ratio range. Adjust here if your source quotes different numbers.
+PERFORMANCE_RATIO_P10 = 0.75
+PERFORMANCE_RATIO_P90 = 0.90
+
 
 def calculate_solar_output(panel_size, irradiance, performance_ratio, peak_sun_hours):
     """
@@ -34,6 +41,13 @@ def calculate_solar_output(panel_size, irradiance, performance_ratio, peak_sun_h
     daily_kwh = (panel_size / 1000) * peak_sun_hours * performance_ratio
 
     return output_watts, daily_kwh
+
+
+def calculate_output_range(panel_size, irradiance):
+    """Returns (p10_watts, p90_watts) for one irradiance using the 0.75 / 0.90 performance ratios."""
+    p10 = panel_size * (irradiance / STC_IRRADIANCE) * PERFORMANCE_RATIO_P10
+    p90 = panel_size * (irradiance / STC_IRRADIANCE) * PERFORMANCE_RATIO_P90
+    return p10, p90
 
 
 def calculate_hourly_output(panel_size, performance_ratio, peak_sun_hours,
@@ -88,8 +102,11 @@ def calculate_clearsky_output(clearsky_ghi, panel_size, performance_ratio, times
         output_kw      same in kW
         daily_kwh      average energy per day across the whole file (kWh)
         peak_time      dict (Year, Month, Day, Hour, Minute) of the peak output
-        series         list of dicts (Time, Calculated Output (W), Clearsky GHI (W/m²)),
-                       every record in time order, for plotting
+        series         list of dicts (Time, Calculated Output (W), Calculated Output P10 (W),
+                       Calculated Output P90 (W), Clearsky GHI (W/m²)), every record in
+                       time order, for plotting
+        daily_kwh_p10 / daily_kwh_p90   average daily energy at the 0.75 / 0.90 performance ratios
+        range_note     text describing the efficiency range band (for st.caption)
         formula        text explaining the calculation at the peak moment (for st.caption)
     Returns None if the list is empty.
     """
@@ -97,6 +114,8 @@ def calculate_clearsky_output(clearsky_ghi, panel_size, performance_ratio, times
         return None
 
     total_wh = 0.0
+    total_wh_p10 = 0.0
+    total_wh_p90 = 0.0
     peak_watts = -1.0
     peak_record = None
     days = set()
@@ -106,13 +125,22 @@ def calculate_clearsky_output(clearsky_ghi, panel_size, performance_ratio, times
         ghi = record["Clearsky GHI"]
         watts = panel_size * (ghi / STC_IRRADIANCE) * performance_ratio if ghi > 0 else 0.0
 
+        p10_watts = 0.0
+        p90_watts = 0.0
+        if ghi > 0:
+            p10_watts, p90_watts = calculate_output_range(panel_size, ghi)
+
         total_wh += watts * timestep_hours
+        total_wh_p10 += p10_watts * timestep_hours
+        total_wh_p90 += p90_watts * timestep_hours
         days.add((record["Year"], record["Month"], record["Day"]))
 
         series.append({
             "Time": datetime(record["Year"], record["Month"], record["Day"],
                              record["Hour"], record["Minute"]),
             "Calculated Output (W)": round(watts, 1),
+            "Calculated Output P10 (W)": round(p10_watts, 1),
+            "Calculated Output P90 (W)": round(p90_watts, 1),
             "Clearsky GHI (W/m²)": ghi,
         })
 
@@ -127,12 +155,21 @@ def calculate_clearsky_output(clearsky_ghi, panel_size, performance_ratio, times
         f"{performance_ratio:.2f} = {peak_watts:,.1f} W"
     )
 
+    range_note = (
+        f"Efficiency range: performance ratio {PERFORMANCE_RATIO_P10:.2f} to "
+        f"{PERFORMANCE_RATIO_P90:.2f}, i.e. {PERFORMANCE_RATIO_P10 * 100:.0f}–{PERFORMANCE_RATIO_P90 * 100:.0f}% "
+        f"of the ideal output."
+    )
+
     return {
         "output_watts": peak_watts,
         "output_kw": peak_watts / 1000,
         "daily_kwh": total_wh / 1000 / len(days),
+        "daily_kwh_p10": total_wh_p10 / 1000 / len(days),
+        "daily_kwh_p90": total_wh_p90 / 1000 / len(days),
         "peak_time": {key: peak_record[key] for key in ("Year", "Month", "Day", "Hour", "Minute")},
         "series": series,
+        "range_note": range_note,
         "formula": formula,
     }
 
@@ -150,6 +187,8 @@ def calculate_ghi_output(ghi_records, panel_size, performance_ratio, timestep_ho
         return None
 
     total_wh = 0.0
+    total_wh_p10 = 0.0
+    total_wh_p90 = 0.0
     peak_watts = -1.0
     peak_record = None
     days = set()
@@ -159,13 +198,22 @@ def calculate_ghi_output(ghi_records, panel_size, performance_ratio, timestep_ho
         ghi = record["GHI"]
         watts = panel_size * (ghi / STC_IRRADIANCE) * performance_ratio if ghi > 0 else 0.0
 
+        p10_watts = 0.0
+        p90_watts = 0.0
+        if ghi > 0:
+            p10_watts, p90_watts = calculate_output_range(panel_size, ghi)
+
         total_wh += watts * timestep_hours
+        total_wh_p10 += p10_watts * timestep_hours
+        total_wh_p90 += p90_watts * timestep_hours
         days.add((record["Year"], record["Month"], record["Day"]))
 
         series.append({
             "Time": datetime(record["Year"], record["Month"], record["Day"],
                              record["Hour"], record["Minute"]),
             "Calculated Output (W)": round(watts, 1),
+            "Calculated Output P10 (W)": round(p10_watts, 1),
+            "Calculated Output P90 (W)": round(p90_watts, 1),
             "GHI (W/m²)": ghi,
         })
 
@@ -180,11 +228,20 @@ def calculate_ghi_output(ghi_records, panel_size, performance_ratio, timestep_ho
         f"{performance_ratio:.2f} = {peak_watts:,.1f} W"
     )
 
+    range_note = (
+        f"Efficiency range: performance ratio {PERFORMANCE_RATIO_P10:.2f} to "
+        f"{PERFORMANCE_RATIO_P90:.2f}, i.e. {PERFORMANCE_RATIO_P10 * 100:.0f}–{PERFORMANCE_RATIO_P90 * 100:.0f}% "
+        f"of the ideal output."
+    )
+
     return {
         "output_watts": peak_watts,
         "output_kw": peak_watts / 1000,
         "daily_kwh": total_wh / 1000 / len(days),
+        "daily_kwh_p10": total_wh_p10 / 1000 / len(days),
+        "daily_kwh_p90": total_wh_p90 / 1000 / len(days),
         "peak_time": {key: peak_record[key] for key in ("Year", "Month", "Day", "Hour", "Minute")},
         "series": series,
+        "range_note": range_note,
         "formula": formula,
     }

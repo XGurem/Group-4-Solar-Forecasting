@@ -49,8 +49,11 @@ Requires: pip install scikit-learn   (joblib is installed with it)
 """
 
 import io
+import json
 import math
-from datetime import datetime, timedelta
+import re
+from datetime import date, datetime, timedelta
+from pathlib import Path
 
 import joblib
 from sklearn.ensemble import RandomForestRegressor
@@ -61,6 +64,18 @@ import modules.solar_simulations as ss
 MIN_CLEARSKY_GHI = 50.0        # W/m2, hours below this are skipped (sunrise, sunset, night)
 MAX_CLEARNESS_INDEX = 1.2      # kt can pass 1 a little when clouds reflect extra light
 MIN_DAYS_NEEDED = 30           # fewer days than this is not enough to train on
+EXPECTED_FEATURES = 9          # number of inputs build_examples() gives the model
+
+# Folders searched for .joblib models. New models are always saved to the first one.
+PROJECT_DIR = Path(__file__).resolve().parent.parent
+MODEL_DIRS = [
+    PROJECT_DIR / "models",
+    PROJECT_DIR / "model",
+    PROJECT_DIR / "modules" / "models",
+    PROJECT_DIR / "modules" / "model",
+    Path.cwd() / "models",
+    Path.cwd() / "model",
+]
 
 
 # ---- Helpers -----------------------------------------------------------------
@@ -220,6 +235,118 @@ def calculate_daily_kwh(examples, ghi_values, panel_size):
         daily_wh[example["Date"]] = daily_wh.get(example["Date"], 0.0) + watts
 
     return {date: wh / 1000 for date, wh in daily_wh.items()}
+
+
+def list_model_paths():
+    """
+    Looks in the model folders (MODEL_DIRS) for .joblib files.
+    Returns a list of Paths, newest first (empty when there are none).
+    A file name found in more than one folder is only listed once.
+    """
+    paths = []
+    names = set()
+
+    for folder in MODEL_DIRS:
+        if not folder.is_dir():
+            continue
+
+        for path in folder.iterdir():
+            # Checked by hand so MODEL.JOBLIB is found too
+            if not path.is_file() or path.suffix.lower() != ".joblib":
+                continue
+
+            if path.name not in names:
+                names.add(path.name)
+                paths.append(path)
+
+    paths.sort(key=lambda path: path.stat().st_mtime, reverse=True)
+    return paths
+
+
+def clean_model_name(name):
+    """Keeps letters, digits, - and _ so the name is safe to use as a file name. Returns '' if nothing is left."""
+    return re.sub(r"[^A-Za-z0-9_-]+", "_", name.strip()).strip("_")
+
+
+def load_pretrained_model(path):
+    """
+    Loads a model file from the model folder.
+
+    path : a Path from list_model_paths()
+
+    Returns a dict shaped like train_forecast_model()'s result so the dashboard can
+    use either one, plus:
+        file     the file name it was loaded from
+    A bare .joblib file does not record which days it was trained on. Models saved by
+    save_trained_model() have a .json file next to them with that information. Without it
+    train_days / train_start / train_end are None.
+
+    Returns {"error": message} if the file cannot be used (corrupt, wrong type or
+    wrong number of inputs).
+    """
+    try:
+        model = joblib.load(path)
+    except Exception as error:
+        return {"error": f"Could not read {path.name}: {error}"}
+
+    if not isinstance(model, RandomForestRegressor):
+        return {"error": f"{path.name} is not a Random Forest model saved by this app."}
+
+    if getattr(model, "n_features_in_", None) != EXPECTED_FEATURES:
+        return {"error": f"{path.name} expects {getattr(model, 'n_features_in_', '?')} inputs but this app uses {EXPECTED_FEATURES}. Retrain the model."}
+
+    train_days = None
+    train_start = None
+    train_end = None
+
+    # Training details saved next to the model (optional)
+    info_path = path.with_suffix(".json")
+    if info_path.is_file():
+        try:
+            info = json.loads(info_path.read_text())
+            train_days = info["train_days"]
+            train_start = date.fromisoformat(info["train_start"])
+            train_end = date.fromisoformat(info["train_end"])
+        except Exception:
+            train_days = None
+            train_start = None
+            train_end = None
+
+    return {
+        "model": model,
+        "model_file": path.read_bytes(),
+        "trained_at": datetime.fromtimestamp(path.stat().st_mtime),
+        "train_days": train_days,
+        "train_start": train_start,
+        "train_end": train_end,
+        "file": path.name,
+    }
+
+
+def save_trained_model(trained, name):
+    """
+    Saves a model from train_forecast_model() into the first model folder, as <name>.joblib,
+    with its training details in <name>.json. An existing model with the same name is replaced.
+
+    Returns the file name that was saved, e.g. "my_model.joblib".
+    """
+    name = clean_model_name(name)
+    if not name:
+        name = "solar_forecast_model"
+
+    MODEL_DIRS[0].mkdir(parents=True, exist_ok=True)
+
+    model_path = MODEL_DIRS[0] / f"{name}.joblib"
+    model_path.write_bytes(trained["model_file"])
+
+    info = {
+        "train_days": trained["train_days"],
+        "train_start": trained["train_start"].isoformat(),
+        "train_end": trained["train_end"].isoformat(),
+    }
+    model_path.with_suffix(".json").write_text(json.dumps(info))
+
+    return model_path.name
 
 
 # ---- Main functions used by the app -------------------------------------------

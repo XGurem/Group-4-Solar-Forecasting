@@ -69,18 +69,18 @@ def show_about():
         """
     )
 
-    st.subheader("The team")
-    st.write("Group 4")
-    st.markdown(
-        """
-| Member | Role |
-|---|---|
-| Charlon Smith | Team Lead |
-| Aaliyah Marshalleck | Interface Data |
-| Jermi-Lee Davis | Interface Data |
-| Ronaldo Leighton | Data and Model Developer |
-| Paul McKenzie | Data and Model Developer |
-| Brian White | Tester and Presenter |
-| Jahbarie Boota | Tester and Presenter |
-        """
-    )
+#     st.subheader("The team")
+#     st.write("Group 4")
+#     st.markdown(
+#         """
+# | Member | Role |
+# |---|---|
+# | Charlon Smith | Team Lead |
+# | Aaliyah Marshalleck | Interface Data |
+# | Jermi-Lee Davis | Interface Data |
+# | Ronaldo Leighton | Data and Model Developer |
+# | Paul McKenzie | Data and Model Developer |
+# | Brian White | Tester and Presenter |
+# | Jahbarie Boota | Tester and Presenter |
+#         """
+#     )
